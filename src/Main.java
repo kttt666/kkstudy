@@ -26,6 +26,7 @@ public class Main extends Activity {
     private final Navigation nav=new Navigation();
     private final android.view.animation.Interpolator ease=new android.view.animation.PathInterpolator(.28f,.25f,.16f,1f);
     private static final String PROJECT = "https://github.com/kttt666/kkstudy";
+    private static final String QQ_GROUP = "1084985196";
     private static final int NOTICE_REVISION = 2;
     private static final int WELCOME = 13;
     private TextView state,notice;
@@ -473,7 +474,33 @@ public class Main extends Activity {
         descriptionView.setLineSpacing(dp(3),1);
     }
 
+    private void groupAnnouncement() {
+        section("公告");
+        LinearLayout group = row();
+        stretch(text(group,"QQ 交流群  ·  "+QQ_GROUP,15,ink,true));
+        TextView copy = text(group,"复制群号",13,blue,true);
+        copy.setPadding(dp(10),dp(6),dp(10),dp(6));
+        copy.setBackground(round(tint,16));
+        Runnable reset = () -> copy.setText("复制群号");
+        action(group,()->{
+            android.content.ClipboardManager clipboard = getSystemService(android.content.ClipboardManager.class);
+            if (clipboard == null) {
+                warn("剪贴板不可用，请手动记录群号");
+                return;
+            }
+            try {
+                clipboard.setPrimaryClip(ClipData.newPlainText("KK Study QQ 群号",QQ_GROUP));
+                copy.setText("已复制");
+                copy.removeCallbacks(reset);
+                copy.postDelayed(reset,1800);
+            } catch (SecurityException error) {
+                warn("系统未允许复制，请手动记录群号");
+            }
+        });
+    }
+
     private void declaration() {
+        groupAnnouncement();
         section("个人使用许可");
         note("KK Study 永久免费。允许个人学习和自用修改。未经许可，禁止转售、付费分发及商业打包。");
         linkRow("官方来源  ·  github.com/kttt666/kkstudy",()->openLink(new Intent(Intent.ACTION_VIEW,Uri.parse(PROJECT))));
@@ -555,6 +582,7 @@ public class Main extends Activity {
 
     private void about() {
         brandCard("永久免费  ·  仅限个人非商业使用");
+        groupAnnouncement();
         section("使用与隐私");
         menu(12,"模块启用与系统授权");
         menu(11,"个人许可、隐私与接口费用");

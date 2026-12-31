@@ -3,10 +3,10 @@
 </p>
 
 <h1 align="center">KK Study · 练习助手</h1>
-<p align="center"><strong>KK Study 永久免费</strong>　·　<a href="https://github.com/kttt666/kkstudy">官方来源 github.com/kttt666/kkstudy</a></p>
+<p align="center"><strong>KK Study 永久免费</strong>　·　<a href="https://github.com/kttt666/kkstudy">官方来源 github.com/kttt666/kkstudy</a>　·　QQ 交流群 <strong>1084985196</strong></p>
 <p align="center">在学习通和易班优课的日常练习中，按一次音量下键，让你选择的模型分析当前题目并填写答案。</p>
 <p align="center">
-  <a href="https://github.com/kttt666/kkstudy/releases/latest"><strong>下载 v1.0.0</strong></a>　 · 　
+  <a href="https://github.com/kttt666/kkstudy/releases/latest"><strong>下载 v1.0.1</strong></a>　 · 　
   <a href="#快速上手">快速上手</a>　 · 　
   <a href="#功能指南">功能指南</a>　 · 　
   <a href="#常见问题">常见问题</a>　 · 　
@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/images/welcome.png"><img src="docs/images/welcome.png" width="32%" alt="欢迎页 · 使用声明与隐私"></a>
+  <a href="docs/images/welcome.png"><img src="docs/images/welcome.png" width="32%" alt="欢迎页 · QQ 群公告与个人使用许可"></a>
   <a href="docs/images/home.png"><img src="docs/images/home.png" width="32%" alt="首页 · 模块状态与 Token 用量"></a>
   <a href="docs/images/environment.png"><img src="docs/images/environment.png" width="32%" alt="环境检测 · 两个平台的模块响应与 Root 线索"></a>
 </p>
@@ -29,13 +29,15 @@
   <a href="docs/images/settings.png"><img src="docs/images/settings.png" width="32%" alt="高级设置与调试面板"></a>
 </p>
 
-[查看「关于」页面](docs/images/about.png)
+[查看「关于」页的 QQ 群公告](docs/images/about.png)
 
 </details>
 
 实机预览使用独立示例配置，接口、用量、测试结果和设备状态均为演示数据。点击图片可放大。
 
-> **从旧版升级**　直接覆盖安装本仓库发布的 APK，保留原有方案与密钥。首次升级到 v1.0.0，请先从桌面打开 KK Study 阅读使用声明，再重新启动作用域内的应用。旧版本更新说明保留在 [更新日志](docs/CHANGELOG.md)。
+**QQ 交流群 · 1084985196**　打开 KK Study，进入 **首页 → 工具 → 关于 → 公告**，点「复制群号」，再到 QQ 搜索加群。首次使用时也能在欢迎页复制。
+
+> **从旧版升级**　直接覆盖安装本仓库发布的 APK，保留原有方案与密钥。从 v1.0.0 升级后，已确认过的使用声明无需重复确认。从更早版本升级时，请先打开 KK Study 阅读使用声明。升级后请重新启动作用域内的应用。旧版本更新说明保留在 [更新日志](docs/CHANGELOG.md)。
 
 ## 免费使用与授权
 
