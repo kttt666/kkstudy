@@ -1,12 +1,12 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.practice.light" android:versionCode="27" android:versionName="0.9.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.practice.light" android:versionCode="28" android:versionName="0.9.1">
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
   <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
   <queries><package android:name="org.lsposed.manager"/><package android:name="com.chaoxing.mobile"/><package android:name="com.yiban.app"/></queries>
-  <application android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:usesCleartextTraffic="false" android:label="kkchaoxing" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+  <application android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:usesCleartextTraffic="false" android:label="KK Study" android:theme="@android:style/Theme.Material.Light.NoActionBar">
     <meta-data android:name="xposedmodule" android:value="true"/>
-    <meta-data android:name="xposeddescription" android:value="在学习通或易班优课练习页按音量下键读题，从桌面 kkchaoxing 配置"/>
+    <meta-data android:name="xposeddescription" android:value="在学习通或易班优课练习页按音量下键读题，从桌面 KK Study 配置"/>
     <meta-data android:name="xposedminversion" android:value="82"/>
     <meta-data android:name="xposedscope" android:resource="@array/scope"/>
     <activity android:name=".Solver" android:exported="true" android:theme="@android:style/Theme.NoDisplay" />

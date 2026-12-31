@@ -53,7 +53,7 @@ public class Solver extends android.app.Activity {
                 android.app.NotificationManager.IMPORTANCE_LOW));
             android.app.Notification notice=new android.app.Notification.Builder(this,channel)
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
-                .setContentTitle("kkchaoxing").setContentText("正在处理练习请求")
+                .setContentTitle("KK Study").setContentText("正在处理练习请求")
                 .setOngoing(true).setOnlyAlertOnce(true).build();
             if(Build.VERSION.SDK_INT>=34)
                 startForeground(101,notice,android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE);
@@ -223,7 +223,7 @@ public class Solver extends android.app.Activity {
         SessionTrace.config(settings);
         Network.begin(context,settings,auto);
         Jobs.check();
-        if (auto && !settings.optBoolean("enabled",false)) throw new IOException("请先在kkchaoxing开启音量键答题");
+        if (auto && !settings.optBoolean("enabled",false)) throw new IOException("请先在 KK Study 开启音量键答题");
         if (question.length()>13000) throw new IOException("题目过长");
         if (audio!=null) question += "\n"+Network.transcribe(Config.values(settings,2),audio,"audio/mpeg","mp3");
         if (image!=null) {

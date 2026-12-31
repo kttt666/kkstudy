@@ -431,7 +431,7 @@ public class Main extends Activity {
         ImageView mark=new ImageView(this);
         mark.setImageDrawable(getApplicationInfo().loadIcon(getPackageManager()));
         header.addView(mark,dp(38),dp(38));
-        TextView title=text(header,"kkchaoxing",24,ink,true);
+        TextView title=text(header,"KK Study",24,ink,true);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setLetterSpacing(-.04f);
         title.setPadding(dp(9),0,dp(5),0);
@@ -464,7 +464,7 @@ public class Main extends Activity {
         section("工具");
         menu(9,null);menu(6,null);menu(7,null);menu(8,null);
         gap(20);
-        TextView footer=text(list,"kkchaoxing   ·   0.9.0",12,sub,false);
+        TextView footer=text(list,"KK Study   ·   0.9.1",12,sub,false);
         footer.setGravity(Gravity.CENTER);
         footer.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
         probe();
@@ -961,7 +961,7 @@ public class Main extends Activity {
                 if(password.length()<8){result.setText("密码至少需要 8 个字符");return;}
                 Intent intent=new Intent(action==2?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT);
                 intent.setType(action==2?"application/octet-stream":"*/*").addCategory(Intent.CATEGORY_OPENABLE);
-                if(action==2)intent.putExtra(Intent.EXTRA_TITLE,"kkchaoxing.kkb");
+                if(action==2)intent.putExtra(Intent.EXTRA_TITLE,"kkstudy.kkb");
                 startActivityForResult(intent,action);
             });gap(10);
         }

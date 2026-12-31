@@ -201,7 +201,7 @@ public final class Entry implements IXposedHookLoadPackage {
                         questionWeb==null || !questionWeb.isShown() || !viewer.hasWindowFocus()) return;
                     downTime=key.getDownTime();
                     event.setResult(true);
-                    android.util.Log.i("PracticeCheck",yiban?"易班音量下":"volume down 0.9.0");
+                    android.util.Log.i("PracticeCheck",yiban?"易班音量下":"volume down 0.9.1");
                     try { openPractice(viewer,questionWeb); }
                     catch (Throwable ignored) {android.util.Log.w("PracticeCheck","读题启动失败");}
                 }

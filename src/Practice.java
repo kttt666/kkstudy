@@ -207,7 +207,7 @@ final class Practice {
         }
         pending=this;
         try {page.startActivityForResult(intent,REQUEST);}
-        catch (Exception error) {finish("无法打开 kkchaoxing，请检查应用启动权限");}
+        catch (Exception error) {finish("无法打开 KK Study，请检查应用启动权限");}
     }
 
     static boolean receive(Activity owner, int request, int status, Intent data) {
