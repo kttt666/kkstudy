@@ -1,4 +1,4 @@
-function practice(expected, answers, yiban=false, verifyOnly=false) {
+function practice(expected, answers, yiban=false, verifyOnly=false, pendingIndex=-1) {
     const fail = error => ({error});
     const visible = e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden';
     const all = (root, selector) => Array.from(root.querySelectorAll(selector)).filter(visible);
@@ -52,6 +52,29 @@ function practice(expected, answers, yiban=false, verifyOnly=false) {
         items = all(root,selector);
         if (items.length) break;
     }
+    if (!yiban && kind==='多选' && !items.length) {
+        // 不同课程的多选行类名不同，序号和正文必须能一一对应。
+        const numbers = all(root,'.No');
+        const rows = numbers.map(node=>node.closest('.answerList,.multipleChoice,.checkList,.checkboxList') || node.parentElement);
+        if (rows.length >= 2 && new Set(rows).size===rows.length &&
+                rows.every(row=>row && root.contains(row) && row.querySelectorAll('.No').length===1 &&
+                    row.querySelector('.answerInfo'))) {
+            items = rows;
+        } else {
+            items = all(root,'.multipleChoice,.checkboxList,.checkList,.answerList')
+                .filter(row=>!row.querySelector('.multipleChoice,.checkboxList,.checkList,.answerList') &&
+                    row.querySelector('.answerInfo,.No,input[type=checkbox]'));
+        }
+        if (!items.length) {
+            const names = new Set();
+            for (const node of all(root,'[class]')) {
+                for (const name of node.classList) {
+                    if (/^[a-zA-Z_-]{1,30}$/.test(name) && /answer|choi|check|option|list|multi|select/i.test(name)) names.add(name);
+                }
+            }
+            return fail('多选未识别到选项控件 '+Array.from(names).slice(0,10).join(' '));
+        }
+    }
     // 支持普通同源富文本编辑器，保留附件与图片。
     if(!choice && !items.length){
         const editors=all(root,"#ananas-editor-answer iframe,iframe[id^=ueditor_],.editorItem iframe");
@@ -64,6 +87,7 @@ function practice(expected, answers, yiban=false, verifyOnly=false) {
     const count = items.length;
     if (!count || (choice && (count<2 || count>26)) || (kind==='判断' && count!==2) ||
         (kind==='简答' && count!==1)) return fail('未找到匹配的选项或输入框，识别数量 '+count+'');
+    if (expected === undefined) return true;
     const selected = e => {
         const state = ':checked,[aria-checked=true],[aria-selected=true],.cur,.checked,.selected,.on,.active,.check_answer,.choose_on'+
             (yiban?',.chosen,.is-checked,.is-selected,.current,.checked-item':'');
@@ -94,7 +118,13 @@ function practice(expected, answers, yiban=false, verifyOnly=false) {
         snapshot[6]=original;
         if(JSON.stringify(snapshot)!==key)return fail('已切换题目，无法核对原题');
         const same=original.every((on,i)=>on===answers.includes(letters[i]));
-        return {message:same?'已填写，请核对':'已点击选项，请核对页面'};
+        return {waiting:!same,message:same?'已填写，请核对':'已点击选项，请核对页面'};
+    }
+    // 只等待刚操作的这一项。题目或其他选项发生变化时立即停止。
+    if (kind==='多选' && pendingIndex>=0 && pendingIndex<count && key!==expected) {
+        const before = JSON.parse(expected);
+        before[6][pendingIndex] = !before[6][pendingIndex];
+        if (JSON.stringify(before)===key) return {waiting:true};
     }
     if (key!==expected || attachment || items.some(e => !e.isConnected || e.disabled || e.readOnly ||
         e.closest('[aria-disabled=true]') || e.querySelector('input:disabled')))
@@ -111,11 +141,71 @@ function practice(expected, answers, yiban=false, verifyOnly=false) {
         if(!changes.length)return {message:'答案一致，已保留'};
         if (changes.some(i=>items[i].matches("button,[type=submit],a") || items[i].querySelector("button[type=submit]")))
             return fail("不支持此控件");
+        // 每次只预期一个选项改变。下一轮重新读取题目和所有选项，再决定是否继续。
+        const nextSelection = pos => {
+            const snapshot = JSON.parse(key);
+            for (const changed of changes) {
+                snapshot[6][changed] = !original[changed];
+                if (changed === pos) break;
+            }
+            return JSON.stringify(snapshot);
+        };
+        // 包裹原生复选框的无障碍标签与其内部控件代表同一项。
+        const boxes = new Map();
+        if (!yiban && kind==='多选') {
+            for (const pos of changes) {
+                const row = items[pos];
+                const controls = Array.from(row.querySelectorAll('input[type=checkbox],[role=checkbox]'))
+                    .filter(node=>!node.querySelector('input[type=checkbox],[role=checkbox]'));
+                if (controls.length>1) return fail('选项内存在多个复选框，请手动核对');
+                if (controls.length && !row.matches('label')) boxes.set(row,controls[0]);
+            }
+        }
         for (const pos of changes) {
             const item = items[pos];
             if (!item.isConnected || selected(item)!==original[pos]) return fail('选项状态发生变化，请核对');
-            item.click();
-            if(!yiban && kind==='多选' && selected(item)===original[pos])return fail('页面未确认选项变化，请核对');
+            // 此模板整行处理触摸，序号和正文都没有独立的单选按钮。
+            if (!yiban && (kind==='多选' || item.matches('.answerList.radioList')) &&
+                    item.querySelector('.No') && item.querySelector('.answerInfo') &&
+                    !item.querySelector('input:not([type=hidden]),button,a,[role=radio],[role=checkbox]')) {
+                const rect = item.getBoundingClientRect();
+                const left = Math.max(0, rect.left), right = Math.min(innerWidth, rect.right);
+                const top = Math.max(0, rect.top), bottom = Math.min(innerHeight, rect.bottom);
+                const x = (left+right)/2, y = (top+bottom)/2;
+                const hit = document.elementFromPoint(x,y);
+                if (right-left < 12 || bottom-top < 12 || !hit || !item.contains(hit)) {
+                    if (kind!=='多选') return fail('选项被遮挡，请调整页面后重试');
+                    // 滚动后等待布局稳定，下一次读取重新核对题目和目标位置。
+                    item.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+                    const previous = changes.indexOf(pos)-1;
+                    return {scrolled:true, nextKey:previous<0 ? key : nextSelection(changes[previous])};
+                }
+                if (hit.closest('a,button,[aria-disabled=true]')) return fail('选项被遮挡，请调整页面后重试');
+                const action = {touch:true,x:x/innerWidth,y:y/innerHeight};
+                if (kind==='多选') {
+                    action.nextKey = nextSelection(pos);
+                    action.pendingIndex = pos;
+                }
+                return action;
+            }
+            let target = item;
+            if (!yiban && kind !== '多选' && !item.matches('input,label,[role=radio]')) {
+                // 部分模板只监听内部单选控件。点击一次，由事件冒泡通知外层。
+                const radios = item.querySelectorAll('input[type=radio]');
+                if (radios.length > 1) return fail('选项内存在多个单选控件，请手动核对');
+                const inner = radios[0] || item.querySelector('[role=radio],.singleChoice,.trueOrFalse,.Answer,[onclick]') ||
+                    item.querySelector('label,em');
+                if (inner && !inner.closest('a,button,[aria-disabled=true]') &&
+                    !inner.matches('input:not([type=radio]),:disabled') &&
+                    (inner.tagName !== 'LABEL' || (inner.control && item.contains(inner.control)))) {
+                    target = inner;
+                }
+            }
+            if (boxes.has(item)) target = boxes.get(item);
+            target.click();
+            if(!yiban && kind==='多选' && selected(item)===original[pos]) {
+                return {nextKey:nextSelection(pos),pendingIndex:pos};
+            }
         }
     } else {
         if (answers.length!==count || items.some((e,i)=>e.maxLength>=0 && answers[i].length>e.maxLength))
@@ -143,7 +233,7 @@ function practice(expected, answers, yiban=false, verifyOnly=false) {
     }
     const verified = items.every((e,i) => e.isConnected &&
         (choice ? selected(e)===answers.includes(letters[i]) : value(e).trim()===answers[i].trim()));
-    if(yiban && choice && !verified)return {verifyLater:true};
+    if(choice && !verified && (yiban || kind!=='多选'))return {verifyLater:true};
     return {message:verified?'已填写，请核对':'已尝试填写，页面未确认，请手动核对'};
 }
 

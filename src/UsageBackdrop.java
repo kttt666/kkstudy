@@ -31,6 +31,15 @@ final class UsageBackdrop extends Drawable {
 
     @Override public void draw(Canvas canvas){
         if(base==null)return;
+        // 软件绘制预览时 Android 不会应用 View 的轮廓裁剪。
+        if(!canvas.isHardwareAccelerated()){
+            canvas.save();
+            Rect bounds=getBounds();
+            float radius=Math.min(bounds.height()*.15f,bounds.width()*.08f);
+            Path clip=new Path();
+            clip.addRoundRect(new RectF(bounds),radius,radius,Path.Direction.CW);
+            canvas.clipPath(clip);
+        }
         paint.setStyle(Paint.Style.FILL);
         paint.setAlpha(255);
         paint.setShader(base);
@@ -44,6 +53,7 @@ final class UsageBackdrop extends Drawable {
             paint.setAlpha(45+(int)(145*Math.pow(1-i/(double)waves.length,3)));
             canvas.drawPath(waves[i],paint);
         }
+        if(!canvas.isHardwareAccelerated())canvas.restore();
     }
     @Override public void getOutline(Outline outline){
         outline.setRoundRect(getBounds(),Math.min(getBounds().height()*.15f,getBounds().width()*.08f));

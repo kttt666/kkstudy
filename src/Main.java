@@ -16,8 +16,8 @@ import java.util.*;
 import org.json.*;
 
 public class Main extends Activity {
-    private static final String[] titles={"文字模型","图片识别","语音转写","联网搜索","配置方案","高级设置","运行记录","环境检测","配置备份","手动测试"};
-    private static final int[] colors={0xff3376ff,0xff9259f7,0xffff8845,0xff12b596,0xff437cff,0xff70809c,0xfffa9b34,0xff19b990,0xff359cf8,0xff7565ef};
+    private static final String[] titles={"文字模型","图片识别","语音转写","联网搜索","配置方案","高级设置","运行记录","环境检测","配置备份","手动测试","关于","使用声明与隐私","首次使用"};
+    private static final int[] colors={0xff3376ff,0xff9259f7,0xffff8845,0xff12b596,0xff437cff,0xff70809c,0xfffa9b34,0xff19b990,0xff359cf8,0xff7565ef,0xff3071ef,0xff19a58a,0xff7264ee};
     private final Handler handler=new Handler(Looper.getMainLooper());
     private JSONObject book,p;
     private LinearLayout list,card;
@@ -25,7 +25,12 @@ public class Main extends Activity {
     private FrameLayout stage;
     private final Navigation nav=new Navigation();
     private final android.view.animation.Interpolator ease=new android.view.animation.PathInterpolator(.28f,.25f,.16f,1f);
-    private TextView state,health,notice;
+    private static final String PROJECT = "https://github.com/kttt666/kkstudy";
+    private static final int NOTICE_REVISION = 1;
+    private static final int WELCOME = 13;
+    private TextView state,notice;
+    private final TextView[] appStatus = new TextView[2];
+    private TextView rootStatus, health;
     private int page=-1,bg,ink,sub,paper,blue,tint;
     private boolean dark,dirty;
     private final ArrayList<Runnable> masks=new ArrayList<>();
@@ -305,7 +310,8 @@ public class Main extends Activity {
         setContentView(stage);
         try {
             Vault.open(this);book=Vault.snapshot();
-            if(saved!=null)nav.restore(saved.getIntegerArrayList("navigation"));
+            if(!noticeAccepted(this)) nav.page=WELCOME;
+            else if(saved!=null)nav.restore(saved.getIntegerArrayList("navigation"));
             render(0);
         }catch(Exception e){
             stage.removeAllViews();list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);stage.addView(list);
@@ -327,7 +333,11 @@ public class Main extends Activity {
         if(page==-1)updateUsage();
         if(book!=null && (page==-1||page==7))probe();
     }
-    public void onBackPressed(){if(page!=-1)goBack();else super.onBackPressed();}
+    public void onBackPressed(){
+        if(page==WELCOME)finish();
+        else if(page!=-1)goBack();
+        else super.onBackPressed();
+    }
     private void goBack(){
         flush();if(dirty)return;
         nav.back();render(-1);
@@ -350,7 +360,8 @@ public class Main extends Activity {
         }
         while(stage.getChildCount()>1)stage.removeViewAt(0);
         int id=nav.page;
-        tick++;page=id;state=null;health=null;
+        tick++;page=id;state=null;health=null;rootStatus=null;
+        Arrays.fill(appStatus,null);
         scroll=new ScrollView(this){
             @Override public boolean shouldDelayChildPressedState(){return false;}
         };
@@ -391,6 +402,7 @@ public class Main extends Activity {
         notice=text(list,"",14,0xffed7550,false);notice.setVisibility(View.GONE);
         try {
             p=book.getJSONArray("profiles").getJSONObject(book.getInt("index"));
+            if(id==WELCOME){welcome();return;}
             if(id==-1){home();return;}
             LinearLayout navigation=line(list,true);
             TextView back=text(navigation,"‹  返回",16,blue,true);
@@ -400,7 +412,7 @@ public class Main extends Activity {
             back.setMinHeight(dp(42));
             back.setGravity(Gravity.CENTER);
             action(back,this::goBack);
-            TextView profile=text(navigation,p.optString("name")+"  ·  自动保存",12,sub,false);
+            TextView profile=text(navigation,(id>=10 || id==7)?"KK Study  ·  "+installed(getPackageName()):p.optString("name")+"  ·  自动保存",12,sub,false);
             profile.setSingleLine();
             profile.setEllipsize(TextUtils.TruncateAt.MIDDLE);
             profile.setGravity(Gravity.END);
@@ -419,12 +431,187 @@ public class Main extends Activity {
             else if(id==4)profiles();
             else if(id==5)advanced();
             else if(id==6)logs();
-            else if(id==7){section("设备与接口");note("只检查本机状态和配置完整性，不发起计费请求。");
-                health=text(card,"",15,ink,false);gap(14);button(list,"重新检测",true,this::probe);probe();}
+            else if(id==7)environment();
             else if(id==8)backup();
-            else manual();
+            else if(id==9)manual();
+            else if(id==10)about();
+            else if(id==11)declaration();
+            else if(id==12)guide();
         }catch(Exception e){warn("页面加载失败，请检查配置");}
     }
+    static boolean noticeAccepted(Context context) {
+        return context.getSharedPreferences("onboarding",MODE_PRIVATE)
+            .getInt("notice",0) >= NOTICE_REVISION;
+    }
+
+    private void brandCard(String caption) {
+        gap(12);
+        LinearLayout banner=line(list,false);
+        banner.setBackground(new UsageBackdrop());
+        banner.setClipToOutline(true);
+        banner.setPadding(dp(19),dp(18),dp(19),dp(20));
+        LinearLayout header=line(banner,true);
+        ImageView mark=new ImageView(this);
+        mark.setImageDrawable(getApplicationInfo().loadIcon(getPackageManager()));
+        header.addView(mark,dp(44),dp(44));
+        TextView title=text(header,"KK Study",24,Color.WHITE,true);
+        title.setPadding(dp(10),0,0,0);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        stretch(title);
+        TextView version=text(header,"v"+installed(getPackageName()),12,Color.WHITE,true);
+        version.setBackground(round(0x33ffffff,16));
+        version.setPadding(dp(10),dp(5),dp(10),dp(5));
+        TextView detail=text(banner,caption,14,0xffe1edff,false);
+        detail.setPadding(0,dp(15),0,0);
+    }
+
+    private void detailRow(String title,String description) {
+        LinearLayout item=line(card,false);
+        item.setPadding(0,dp(9),0,dp(9));
+        text(item,title,15,ink,true);
+        TextView descriptionView=text(item,description,13,sub,false);
+        descriptionView.setLineSpacing(dp(3),1);
+    }
+
+    private void declaration() {
+        section("免责声明");
+        detailRow("日常练习","仅限个人学习与日常练习。请遵守学校和平台规定，自行核对答案并对使用行为负责。");
+        divider();
+        detailRow("模型与费用","模型可能答错。测试和分析会调用你配置的服务，费用由服务商按用量收取。");
+        section("隐私与数据");
+        detailRow("发给谁","题目文字发给所选模型。启用相应功能后，题区图片、手选音频或检索词会发给对应服务商。");
+        divider();
+        detailRow("保存在本机","配置与密钥加密保存。备份包含密钥，请保管好文件和密码。运行记录保留最近 80 条状态，调试面板可能显示模型回复。");
+    }
+
+    private void welcome() {
+        brandCard("欢迎使用  ·  学习通与易班优课练习助手");
+        declaration();
+        gap(12);
+        CheckBox agree=new CheckBox(this);
+        agree.setText("我已阅读并理解以上说明");
+        agree.setTextColor(ink);
+        agree.setTextSize(14);
+        agree.setMinHeight(dp(46));
+        agree.setButtonTintList(ColorStateList.valueOf(blue));
+        list.addView(agree,-1,-2);
+        gap(4);
+        TextView proceed=button(list,"同意并继续",true,()->{
+            if (!agree.isChecked() || page!=WELCOME) return;
+            boolean saved=getSharedPreferences("onboarding",MODE_PRIVATE)
+                .edit().putInt("notice",NOTICE_REVISION).commit();
+            if (!saved) {
+                warn("无法保存确认状态，请检查存储空间后重试");
+                return;
+            }
+            nav.page=-1;
+            nav.open(12,0);
+            render(1);
+        });
+        proceed.setEnabled(false);
+        proceed.setAlpha(.46f);
+        agree.setOnCheckedChangeListener((view,checked)->{
+            proceed.setEnabled(checked);
+            proceed.animate().alpha(checked?1f:.46f).setDuration(180).start();
+        });
+        gap(8);
+        button(list,"暂不使用",false,this::finish);
+    }
+
+    private void guide() {
+        section(null);
+        detailRow("01   启用模块","打开 LSPosed，在模块中启用 KK Study，勾选学习通或易班。完全退出并重新打开勾选的应用。");
+        divider();
+        detailRow("02   配置文字模型","在首页填写接口地址、密钥和模型名称，点「测试文字模型」。已有配置可直接沿用。");
+        divider();
+        detailRow("03   开始练习","在高级设置开启「音量下键自动作答」。进入日常练习，完整显示一道题，短按一次音量下键。");
+        section("首次打开授权");
+        note("若系统询问是否允许打开 KK Study，可选「允许一次」或「始终允许」。权限由系统管理，你可以在发起应用的详情页调整链式启动设置。");
+        for(int i=0;i<targets.length;i++){
+            final int index=i;
+            if(!"未检测到".equals(installed(targets[i]))){
+                linkRow(i==0?"学习通应用详情":"易班应用详情",()->openLink(new Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+targets[index]))));
+            }
+        }
+        gap(18);
+        button(list,"完成",true,this::goBack);
+    }
+
+    private void linkRow(String title,Runnable run) {
+        LinearLayout link=row();
+        stretch(text(link,title,15,ink,true));
+        text(link,"↗",18,blue,true);
+        action(link,run);
+    }
+
+    private void openLink(Intent intent) {
+        try { startActivity(intent); }
+        catch (ActivityNotFoundException | SecurityException error) { warn("系统无法打开该页面"); }
+    }
+
+    private void about() {
+        brandCard("日常练习  ·  自选模型  ·  本地管理");
+        section("使用与隐私");
+        menu(12,"模块启用与系统授权");
+        menu(11,"免责声明、数据使用与接口费用");
+        section("项目");
+        linkRow("GitHub 项目主页",()->openLink(new Intent(Intent.ACTION_VIEW,Uri.parse(PROJECT))));
+        linkRow("更新日志",()->openLink(new Intent(Intent.ACTION_VIEW,Uri.parse(PROJECT+"/blob/main/docs/CHANGELOG.md"))));
+        gap(18);
+        button(list,"查看最新版本",false,()->openLink(new Intent(Intent.ACTION_VIEW,Uri.parse(PROJECT+"/releases/latest"))));
+    }
+
+    // 仅读取应用可见的线索，不运行命令或发起授权请求。
+    private String rootHint() {
+        try {
+            for(String path:new String[]{"/system/bin/su","/system/xbin/su","/sbin/su","/su/bin/su"}){
+                if(new File(path).isFile())return "发现 su 文件";
+            }
+            for(String pkg:new String[]{"com.topjohnwu.magisk","me.weishu.kernelsu","me.bmax.apatch"}){
+                if(!"未检测到".equals(installed(pkg)))return "发现管理器";
+            }
+            return "未发现线索";
+        } catch (SecurityException ignored) { return "无法判断"; }
+    }
+
+    private TextView statusRow(String label,String value) {
+        LinearLayout item=row();
+        stretch(text(item,label,15,ink,true));
+        TextView result=text(item,value,13,sub,true);
+        result.setPadding(dp(9),dp(4),dp(9),dp(4));
+        result.setGravity(Gravity.CENTER);
+        result.setMaxWidth(getResources().getDisplayMetrics().widthPixels/2);
+        return result;
+    }
+
+    private void environment() {
+        section("模块响应");
+        for(int i=0;i<targets.length;i++){
+            String version=installed(targets[i]);
+            String label=i==0?"学习通":"易班";
+            if(!"未检测到".equals(version))label+="  "+version;
+            appStatus[i]=statusRow(label,"检测中…");
+        }
+        health=text(card,"",13,sub,false);
+        health.setPadding(0,dp(4),0,dp(14));
+        section("设备环境");
+        statusRow("LSPosed 管理器",installed("org.lsposed.manager"));
+        rootStatus=statusRow("Root 线索","检测中…");
+        note("仅检查可见的文件和管理器，结果仅供参考。KK Study 无需申请 Root 权限。");
+        section("接口配置");
+        for(int i=0;i<4;i++){
+            String issue=Provider.issue(p,i,false);
+            statusRow(titles[i],issue.isEmpty()?"配置完整":issue);
+        }
+        note("仅检查当前方案的配置，不调用模型。");
+        gap(14);
+        button(list,"重新检测",true,this::probe);
+        gap(10);
+        button(list,"查看授权指南",false,()->show(12));
+        probe();
+    }
+
     private void home(){
         gap(6);
         LinearLayout header=line(list,true);
@@ -462,9 +649,9 @@ public class Main extends Activity {
             menu(i,desc);
         }
         section("工具");
-        menu(9,null);menu(6,null);menu(7,null);menu(8,null);
+        menu(9,null);menu(6,null);menu(7,null);menu(8,null);menu(10,"使用指南、隐私与更新记录");
         gap(20);
-        TextView footer=text(list,"KK Study   ·   0.9.1",12,sub,false);
+        TextView footer=text(list,"KK Study   ·   "+installed(getPackageName()),12,sub,false);
         footer.setGravity(Gravity.CENTER);
         footer.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
         probe();
@@ -599,6 +786,11 @@ public class Main extends Activity {
         int id=++checkId;
         if(state==null&&health==null)return;
         Arrays.fill(versions,0);
+        if (health!=null) {
+            rootStatus.setText(rootHint());
+            for(TextView label:appStatus)label.setText("检测中…");
+            health.setText("正在确认模块响应…");
+        }
         handler.postDelayed(()->displayStatus(id),1600);
         for(int i=0;i<targets.length;i++){
             int index=i;
@@ -616,27 +808,28 @@ public class Main extends Activity {
     }
     private String status(int index){
         int version=versions[index];
-        return version==(index==0?22:27)?"已激活":version==0?"等待响应":"请重启应用";
+        return version==37?"已激活":version==0?"等待响应":"请重启应用";
     }
     private void displayStatus(int id){
         if(id!=checkId || isDestroyed())return;
-        boolean ready=versions[0]==22 || versions[1]==27;
+        boolean ready=versions[0]==37 || versions[1]==37;
         if(state!=null){
             state.setText(ready?"已激活":"等待应用");
             statusDot.setBackground(round(ready?0xff34c759:0xffff9f0a,5));
         }
         if(health!=null){
-            StringBuilder t=new StringBuilder("学习通    "+installed(targets[0])+"    "+status(0)+
-                "\n易班    "+installed(targets[1])+"    "+status(1)+
-                "\nLSPosed 管理器    "+installed("org.lsposed.manager"));
-            if(versions[0]==0 || versions[1]==0)t.append("\n请在模块作用域勾选需要的应用，再重新打开该应用。");
-            for(int i=0;i<4;i++){
-                String issue=Provider.issue(p,i,false);
-                t.append("\n"+titles[i]+"    "+(issue.isEmpty()?"配置完整":issue));
+            for(int i=0;i<targets.length;i++){
+                boolean missing="未检测到".equals(installed(targets[i]));
+                appStatus[i].setText(versions[i]==0 && missing ? "未检测到" : status(i));
+                boolean active=versions[i]==37;
+                appStatus[i].setTextColor(active?(dark?0xff79efc6:0xff067654):sub);
+                appStatus[i].setBackground(round(active?0x2427ce96:0x168088aa,12));
             }
-            health.setLineSpacing(dp(8),1);health.setText(t);
+            health.setText(ready?"已收到模块响应。只需启用你使用的应用。":
+                "请在 LSPosed 勾选目标应用，完全退出并重新打开它，再点重新检测。");
         }
     }
+
     private void model(int group){
         int base=group*3;
         section("接口配置");
@@ -917,6 +1110,8 @@ public class Main extends Activity {
             gapInside(8);
         }
         section("最近 80 条  ·  仅保存在本机");
+        note("模型分析完成后，页面会单独回报填写结果。耗时从开始分析算起。");
+        button(card,"刷新记录",false,()->render(2));
         String rows=getSharedPreferences("stats",0).getString("rows","暂无运行记录");
         for(String row:rows.split("\n")){
             divider();int split=row.indexOf("  ");

@@ -12,14 +12,33 @@ final class SessionTrace {
     private final StringBuilder lines=new StringBuilder();
     private ResultReceiver target;
     private String[] secrets={};
-    private final ResultReceiver ack=new ResultReceiver(new Handler(Looper.getMainLooper())){
-        protected void onReceiveResult(int code,Bundle data){
-            synchronized(SessionTrace.class){
-                if(latest==SessionTrace.this)
-                    add(code==1?"页面已确认填写":code==2?"已点击选项，请核对页面":"页面未确认填写，请检查",false);
+    static ResultReceiver pageReceipt(Context context, String kind, long started) {
+        Context app = context.getApplicationContext();
+        SessionTrace trace = owner.get();
+        return systemReceiver(new ResultReceiver(new Handler(Looper.getMainLooper())) {
+            private boolean received;
+            @Override protected void onReceiveResult(int code, Bundle data) {
+                if (received) return;
+                received = true;
+                String status;
+                switch (code) {
+                    case 1: status="页面已确认填写"; break;
+                    case 2: status="已点击，页面未确认"; break;
+                    case 3: status="答案一致，已保留"; break;
+                    case 4: status="题目或选项变化，已停止"; break;
+                    case 5: status="等待页面确认超时"; break;
+                    case 6: status="选项被遮挡或不可见"; break;
+                    case 7: status="已取消填写"; break;
+                    default: status="页面未确认填写，请核对";
+                }
+                Config.record(app,kind+" · "+status,SystemClock.elapsedRealtime()-started);
+                android.util.Log.i("KKTask","页面回执已记录 · "+status);
+                synchronized (SessionTrace.class) {
+                    if (trace!=null && latest==trace) trace.add(status,false);
+                }
             }
-        }
-    };
+        });
+    }
     // 跨进程只传系统 ResultReceiver，避免接收端尝试加载助手内部匿名类。
     static ResultReceiver systemReceiver(ResultReceiver local){
         Parcel parcel=Parcel.obtain();
@@ -61,7 +80,7 @@ final class SessionTrace {
             lines.append(ms).append(" ms   ").append(text);
             if(send&&target!=null){
                 Bundle data=new Bundle();data.putString("steps",lines.toString());
-                data.putString("label",text.split("\n",2)[0]);if(text.startsWith("格式校验通过"))data.putParcelable("ack",systemReceiver(ack));
+                data.putString("label",text.split("\n",2)[0]);
                 target.send(42,data);
             }
         } catch(Exception ignored){}

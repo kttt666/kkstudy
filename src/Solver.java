@@ -18,6 +18,14 @@ public class Solver extends android.app.Activity {
             Intent input=getIntent();
             ResultReceiver callback=input.getParcelableExtra("callback");
             if (callback==null || !input.hasExtra("question") || !input.hasExtra("kind")) return;
+            if (!Main.noticeAccepted(this)) {
+                Bundle reply = new Bundle();
+                reply.putString("error","请先在 KK Study 阅读并确认使用说明");
+                callback.send(RESULT_OK,reply);
+                setResult(RESULT_OK);
+                startActivity(new Intent(this,Main.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                return;
+            }
             Intent task=new Intent(this,Task.class);
             task.putExtra("callback",callback);
             task.putExtra("question",input.getStringExtra("question"));
@@ -134,10 +142,12 @@ public class Solver extends android.app.Activity {
                     long started=SystemClock.elapsedRealtime();
                     String answer=solve(this,data.getStringExtra("question"),data.getByteArrayExtra("image"),null,
                         data.getStringExtra("kind"),data.getIntExtra("count",0));
-                    Config.record(this,"练习分析完成",SystemClock.elapsedRealtime()-started);
+                    String kind = data.getStringExtra("kind");
                     if(filled && !Vault.active(this).optBoolean("overwrite",true))
                         throw new IOException("已有答案，已跳过");
                     SessionTrace.step("格式校验通过，正在核对原题");
+                    Config.record(this,kind+" · 模型分析完成",SystemClock.elapsedRealtime()-started);
+                    reply.putParcelable("ack",SessionTrace.pageReceipt(this,kind,started));
                     reply.putString("answer",answer);
                 } catch (Exception error) {SessionTrace.step("失败 · "+safe(error));Config.record(this,"练习分析失败 · "+safe(error),-1);reply.putString("error",describe(error));}
                 SessionTrace.end();

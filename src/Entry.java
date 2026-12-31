@@ -29,7 +29,7 @@ public final class Entry implements IXposedHookLoadPackage {
                         if(viewer!=null)check.run();
                         setResultData("易班"+(viewer==null?"未进入网页":lastStatus));
                     }
-                    if(reply!=null)reply.send(yiban?27:22,null);
+                    if(reply!=null)reply.send(37,null);
                 } catch(Exception ignored) {}
             }
         };
@@ -44,9 +44,9 @@ public final class Entry implements IXposedHookLoadPackage {
     private boolean yiban;
     private String lastStatus="";
     private void report(String status){
-        if(yiban && !lastStatus.equals(status)){
+        if(!lastStatus.equals(status)){
             lastStatus=status;
-            android.util.Log.i("PracticeCheck","易班 "+status);
+            android.util.Log.i("PracticeCheck",(yiban?"易班 ":"学习通 ")+status);
         }
     }
     private void openPractice(Activity page,WebView web){
@@ -77,8 +77,15 @@ public final class Entry implements IXposedHookLoadPackage {
     private long downTime = -1;
     private Handler main;
     private static final String VIEWER = "com.chaoxing.mobile.webapp.ui.WebAppCommonViewer";
-    private static final String QUESTION =
-        "!!document.querySelector('#submitTest ul.answerList,#submitTest .stem,#submitTest textarea,#submitTest input[type=text],#submitTest #ananas-editor-answer iframe,.answer-item,.singleQuesId,.wid750.pad30')";
+    private static final String WEB_APP_VIEWER = "com.chaoxing.mobile.webapp.ui.WebAppViewerActivity";
+
+    private static boolean supportsViewer(boolean yiban, String component) {
+        if (yiban) return YIBAN_VIEWER.equals(component);
+        return VIEWER.equals(component) || WEB_APP_VIEWER.equals(component);
+    }
+
+    // 预检复用读题规则，只返回是否就绪。
+    private static final String QUESTION = "("+PageScript.CODE+")()===true";
 
     // 网页读取是异步的，需在按键到达前确认页面，才能同步拦截系统音量操作。
     private final Runnable check = new Runnable() {
@@ -123,7 +130,7 @@ public final class Entry implements IXposedHookLoadPackage {
     };
 
 
-    // 页面布局变化时合并检查，异步资源加载仅在进入页面后补查几次。
+    // 页面布局变化时合并检查，网页内异步切题由定时检查补充。
     private boolean scheduled;
     private final android.view.ViewTreeObserver.OnGlobalLayoutListener layout=()->{
         if(viewer!=null && !scheduled){scheduled=true;main.postDelayed(check,160);}
@@ -131,7 +138,7 @@ public final class Entry implements IXposedHookLoadPackage {
     private final Runnable afterLoad=()->{if(viewer!=null)check.run();};
     private final Runnable watchPractice=new Runnable(){
         public void run(){
-            if(viewer==null || !yiban)return;
+            if(viewer==null)return;
             check.run();
             main.postDelayed(this,1200);
         }
@@ -163,13 +170,14 @@ public final class Entry implements IXposedHookLoadPackage {
                     Activity page = (Activity)event.thisObject;
                     try {registerStatus(page);} catch(Throwable ignored) {}
                     String component=page.getComponentName().getClassName();
-                    if (!(yiban?YIBAN_VIEWER:VIEWER).equals(component)) return;
+                    if (!supportsViewer(yiban, component)) return;
                     detach();
                     viewer=page;
                     report("已进入网页");
-                    if(yiban)main.postDelayed(watchPractice,1200);
+                    // 网页内部切题可能不会触发 Android 布局变化。
+                    main.postDelayed(watchPractice,1200);
                     page.getWindow().getDecorView().getViewTreeObserver().addOnGlobalLayoutListener(layout);
-                    for(int delay:new int[]{400,1200,3200,7500})main.postDelayed(afterLoad,delay);
+                    main.postDelayed(afterLoad,400);
                     questionWeb=null;
                     main.removeCallbacks(check);
                     main.post(check);
@@ -201,7 +209,7 @@ public final class Entry implements IXposedHookLoadPackage {
                         questionWeb==null || !questionWeb.isShown() || !viewer.hasWindowFocus()) return;
                     downTime=key.getDownTime();
                     event.setResult(true);
-                    android.util.Log.i("PracticeCheck",yiban?"易班音量下":"volume down 0.9.1");
+                    android.util.Log.i("PracticeCheck",yiban?"易班音量下":"volume down 1.0.0");
                     try { openPractice(viewer,questionWeb); }
                     catch (Throwable ignored) {android.util.Log.w("PracticeCheck","读题启动失败");}
                 }

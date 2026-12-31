@@ -45,7 +45,7 @@ final class Practice {
     }
     private void cancelTask(){
         if(done)return;
-        stopRemote();ack=null;
+        stopRemote();
         finish("已取消，本次不会填写");
     }
     private void repeated(){
@@ -104,17 +104,23 @@ final class Practice {
         if (pending==this) pending=null;
         if (original != null) original.recycle();
         if (note != null) android.util.Log.i("PracticeCheck",note);
+        if(ack!=null && note!=null){
+            int result=0;
+            if(note.startsWith("已填写"))result=1;
+            else if(note.startsWith("已点击选项"))result=2;
+            else if(note.startsWith("答案一致"))result=3;
+            else if(note.contains("变化") || note.contains("已切换") || note.contains("离开题目"))result=4;
+            else if(note.contains("超时") || note.contains("未及时"))result=5;
+            else if(note.contains("遮挡") || note.contains("可见"))result=6;
+            else if(note.contains("取消"))result=7;
+            try{ack.send(result,null);}catch(RuntimeException ignored){}
+            ack=null;
+        }
         if(DebugPanel.enabled && panel==null && active())panel=new DebugPanel(page);
         if(panel!=null && note!=null && DebugPanel.enabled){
             panel.progress(note,null);
             panel.update(note,steps+"\n\n"+note);
-            if(ack!=null && !note.equals("任务未完成")){
-                int result=note.startsWith("已填写") || note.startsWith("答案一致")?1:0;
-                if(note.startsWith("已点击选项"))result=2;
-                try{ack.send(result,null);}catch(Exception ignored){}
-            }
         }
-
     }
 
     private boolean active() {
@@ -189,7 +195,6 @@ final class Practice {
                         stage=data.getString("label","处理中").split(" · ")[0];
                         panel.update(stage,steps);
                         main.removeCallbacks(timer);timer.run();
-                        if(data.containsKey("ack"))ack=data.getParcelable("ack");
                     }catch(Throwable ignored){android.util.Log.w("PracticeCheck","跳过异常调试事件");}
                     return;
                 }
@@ -197,7 +202,10 @@ final class Practice {
                 lastReply=0;
                 if (status!=Activity.RESULT_OK || data==null) finish("任务已取消或助手仍在处理上次请求");
                 else if (data.containsKey("error")) {ack=null;finish(data.getString("error"));}
-                else waitForPage(data.getString("answer"),30);
+                else {
+                    ack = data.getParcelable("ack");
+                    waitForPage(data.getString("answer"),30);
+                }
             }
         });
         intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
@@ -254,24 +262,114 @@ final class Practice {
 
     private void apply(String json) throws Exception {
         if (!active()) {finish("已离开题目");return;}
-        JSONArray answers = new JSONArray(json);
-        String code = "("+PageScript.CODE+")("+JSONObject.quote(question.getString("key"))+","+answers.toString()+","+yiban;
-        writeOrVerify(code,false);
+        answers = new JSONArray(json);
+        continueWriting(question.getString("key"), -1);
     }
 
-    private void writeOrVerify(String code,boolean verifyOnly){
+    private JSONArray answers;
+    private int multiSteps;
+
+    private int scrollAttempts;
+    private int polls;
+
+    private void continueWriting(String key, int pendingIndex) {
+        String code = "("+PageScript.CODE+")("+JSONObject.quote(key)+","+answers.toString()+","+yiban;
+        writeOrVerify(code,false,pendingIndex);
+    }
+
+    private void tapOption(JSONObject result, String code) throws JSONException {
+        double u = result.getDouble("x"), v = result.getDouble("y");
+        Rect visible = new Rect();
+        float x = (float)(u * web.getWidth()), y = (float)(v * web.getHeight());
+        if (!(u > 0 && u < 1 && v > 0 && v < 1) || !active() || !web.getLocalVisibleRect(visible)
+                || !visible.contains((int)x, (int)y)) {
+            finish("目标选项不可见，请调整页面后重试");
+            return;
+        }
+        long time = SystemClock.uptimeMillis();
+        if (!sendTouch(time, MotionEvent.ACTION_DOWN, x, y)) {
+            finish("题页未接收触摸");
+            return;
+        }
+        main.postDelayed(() -> {
+            boolean ready = !done && active();
+            boolean received = sendTouch(time, ready ? MotionEvent.ACTION_UP : MotionEvent.ACTION_CANCEL, x, y);
+            if (!ready || !received) {
+                finish("题页触摸已中止，请核对");
+                return;
+            }
+            if (result.has("nextKey")) scheduleNext(result);
+            else main.postDelayed(() -> writeOrVerify(code, true, -1), 250);
+        }, 65);
+    }
+
+    private void scheduleNext(JSONObject result) {
+        String nextKey = result.optString("nextKey");
+        if (nextKey.isEmpty()) {
+            finish("多选状态异常，请核对页面");
+            return;
+        }
+        if (result.optBoolean("scrolled")) {
+            if (++scrollAttempts > 2) {
+                finish("选项被遮挡，请调整页面后重试");
+                return;
+            }
+            main.postDelayed(() -> continueWriting(nextKey, -1), 240);
+            return;
+        }
+        int index = result.optInt("pendingIndex", -1);
+        if (index<0 || index>=question.optInt("count") || ++multiSteps>question.optInt("count")) {
+            finish("多选状态异常，请核对页面");
+            return;
+        }
+        scrollAttempts = 0;
+        polls = 0;
+        main.postDelayed(() -> continueWriting(nextKey, index), 200);
+    }
+
+    private boolean sendTouch(long downTime, int action, float x, float y) {
+        MotionEvent event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0);
+        try {
+            event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+            return web.dispatchTouchEvent(event);
+        } catch (RuntimeException error) {
+            return false;
+        } finally {
+            event.recycle();
+        }
+    }
+
+    private void writeOrVerify(String code,boolean verifyOnly,int pendingIndex){
         if(done)return;
         if(!active()){finish("已离开题目");return;}
         try{
-            web.evaluateJavascript(code+","+verifyOnly+")", value -> {
+            web.evaluateJavascript(code+","+verifyOnly+","+pendingIndex+")", value -> {
                 if (done) return;
                 try {
                     JSONObject result = new JSONObject(value);
-                    if(!verifyOnly && result.optBoolean("verifyLater")){
-                        main.postDelayed(()->writeOrVerify(code,true),350);
+                    if (result.optBoolean("waiting")) {
+                        if (++polls <= 10) {
+                            main.postDelayed(() -> writeOrVerify(code,verifyOnly,pendingIndex),200);
+                        } else {
+                            finish(result.optString("message","页面未及时确认选项，请核对"));
+                        }
                         return;
                     }
-                    finish(result.optString("error",result.optString("message","请核对页面")));
+                    if (!verifyOnly && !yiban && result.optBoolean("touch")) {
+                        tapOption(result, code);
+                        return;
+                    }
+                    if (!verifyOnly && !yiban && result.has("nextKey")) {
+                        scheduleNext(result);
+                        return;
+                    }
+                    if(!verifyOnly && result.optBoolean("verifyLater")){
+                        main.postDelayed(()->writeOrVerify(code,true,-1),350);
+                        return;
+                    }
+                    String note = result.optString("error",result.optString("message","请核对页面"));
+                    if (multiSteps > 0 && note.startsWith("答案一致")) note = "已填写，请核对";
+                    finish(note);
                 } catch (Exception error) {finish("页面未确认，请核对");}
             });
         }catch(RuntimeException error){finish("页面不可用，请核对");}
