@@ -26,7 +26,7 @@ public class Main extends Activity {
     private final Navigation nav=new Navigation();
     private final android.view.animation.Interpolator ease=new android.view.animation.PathInterpolator(.28f,.25f,.16f,1f);
     private static final String PROJECT = "https://github.com/kttt666/kkstudy";
-    private static final int NOTICE_REVISION = 1;
+    private static final int NOTICE_REVISION = 2;
     private static final int WELCOME = 13;
     private TextView state,notice;
     private final TextView[] appStatus = new TextView[2];
@@ -474,6 +474,9 @@ public class Main extends Activity {
     }
 
     private void declaration() {
+        section("个人使用许可");
+        note("KK Study 永久免费。允许个人学习和自用修改。未经许可，禁止转售、付费分发及商业打包。");
+        linkRow("官方来源  ·  github.com/kttt666/kkstudy",()->openLink(new Intent(Intent.ACTION_VIEW,Uri.parse(PROJECT))));
         section("免责声明");
         detailRow("日常练习","仅限个人学习与日常练习。请遵守学校和平台规定，自行核对答案并对使用行为负责。");
         divider();
@@ -485,7 +488,7 @@ public class Main extends Activity {
     }
 
     private void welcome() {
-        brandCard("欢迎使用  ·  学习通与易班优课练习助手");
+        brandCard("欢迎使用  ·  KK Study 永久免费");
         declaration();
         gap(12);
         CheckBox agree=new CheckBox(this);
@@ -551,12 +554,14 @@ public class Main extends Activity {
     }
 
     private void about() {
-        brandCard("日常练习  ·  自选模型  ·  本地管理");
+        brandCard("永久免费  ·  仅限个人非商业使用");
         section("使用与隐私");
         menu(12,"模块启用与系统授权");
-        menu(11,"免责声明、数据使用与接口费用");
+        menu(11,"个人许可、隐私与接口费用");
         section("项目");
-        linkRow("GitHub 项目主页",()->openLink(new Intent(Intent.ACTION_VIEW,Uri.parse(PROJECT))));
+        note("允许个人学习和自用修改。未经许可，禁止转售、付费分发及商业打包。");
+        linkRow("官方来源  ·  github.com/kttt666/kkstudy",()->openLink(new Intent(Intent.ACTION_VIEW,Uri.parse(PROJECT))));
+        linkRow("完整许可条款",()->openLink(new Intent(Intent.ACTION_VIEW,Uri.parse(PROJECT+"/blob/main/LICENSE.md"))));
         linkRow("更新日志",()->openLink(new Intent(Intent.ACTION_VIEW,Uri.parse(PROJECT+"/blob/main/docs/CHANGELOG.md"))));
         gap(18);
         button(list,"查看最新版本",false,()->openLink(new Intent(Intent.ACTION_VIEW,Uri.parse(PROJECT+"/releases/latest"))));
