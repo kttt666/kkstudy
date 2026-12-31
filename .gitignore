@@ -1,0 +1,16 @@
+/src/build/
+/edgecases*/
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+*.kkb
+*.apk
+*.idsig
+*.log
+*.class
+.env*
+local.properties
+.idea/
+*.iml
