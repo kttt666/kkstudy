@@ -8,11 +8,31 @@ import org.json.JSONObject;
 final class SessionTrace {
     private static final ThreadLocal<SessionTrace> owner=new ThreadLocal<>();
     private static SessionTrace latest;
+    private static String recentAnswer="";
+    private static final Handler main=new Handler(Looper.getMainLooper());
+    private static final Runnable expire=SessionTrace::clearAnswer;
+    static synchronized void clearAnswer(){
+        main.removeCallbacks(expire);
+        recentAnswer="";
+    }
+    static synchronized void remember(String kind,org.json.JSONArray answers){
+        clearAnswer();
+        StringBuilder text=new StringBuilder(kind+" · ");
+        for(int i=0;i<answers.length();i++){
+            if(i>0)text.append("  ");
+            text.append(answers.optString(i));
+        }
+        recentAnswer=text.toString();
+        main.postDelayed(expire,300000);
+    }
+    static synchronized String answer(){
+        return recentAnswer;
+    }
     private final long start=SystemClock.elapsedRealtime();
     private final StringBuilder lines=new StringBuilder();
     private ResultReceiver target;
     private String[] secrets={};
-    static ResultReceiver pageReceipt(Context context, String kind, long started) {
+    static ResultReceiver pageReceipt(Context context, String kind, long started,Runnable confirmed) {
         Context app = context.getApplicationContext();
         SessionTrace trace = owner.get();
         return systemReceiver(new ResultReceiver(new Handler(Looper.getMainLooper())) {
@@ -20,6 +40,7 @@ final class SessionTrace {
             @Override protected void onReceiveResult(int code, Bundle data) {
                 if (received) return;
                 received = true;
+                if(code==1 || code==3)confirmed.run();
                 String status;
                 switch (code) {
                     case 1: status="页面已确认填写"; break;
@@ -29,6 +50,7 @@ final class SessionTrace {
                     case 5: status="等待页面确认超时"; break;
                     case 6: status="选项被遮挡或不可见"; break;
                     case 7: status="已取消填写"; break;
+                    case 8: status="已显示参考答案"; break;
                     default: status="页面未确认填写，请核对";
                 }
                 Config.record(app,kind+" · "+status,SystemClock.elapsedRealtime()-started);

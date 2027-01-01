@@ -7,6 +7,18 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 final class Models {
+    static String qwenEndpoint(String address) throws IOException {
+        String url=endpoint(address,"chat/completions");
+        URI uri=URI.create(url);
+        String host=uri.getHost().toLowerCase(java.util.Locale.ROOT);
+        // 百炼使用兼容路径，第三方中转保留自己的前缀和查询参数。
+        if(host.endsWith(".maas.aliyuncs.com") || host.matches("dashscope(-[a-z0-9-]+)?[.]aliyuncs[.]com")){
+            String path=uri.getRawPath();
+            if(path.matches("/(v1/|compatible-mode/)?chat/completions"))
+                return url.replaceFirst("/(v1/|compatible-mode/)?chat/completions","/compatible-mode/v1/chat/completions");
+        }
+        return url;
+    }
     // 只替换末尾的接口名，保留中转服务的路径前缀。
     static String endpoint(String address, String method) throws IOException {
         try {

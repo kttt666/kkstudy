@@ -23,6 +23,8 @@ public class Main extends Activity {
     private LinearLayout list,card;
     private ScrollView scroll;
     private FrameLayout stage;
+    private View navigationBar;
+    private int statusInset,gestureInset;
     private final Navigation nav=new Navigation();
     private final android.view.animation.Interpolator ease=new android.view.animation.PathInterpolator(.28f,.25f,.16f,1f);
     private static final String PROJECT = "https://github.com/kttt666/kkstudy";
@@ -30,7 +32,9 @@ public class Main extends Activity {
     private static final int NOTICE_REVISION = 2;
     private static final int WELCOME = 13;
     private TextView state,notice;
-    private final TextView[] appStatus = new TextView[2];
+    private static final String[] targets={"com.chaoxing.mobile","com.yiban.app","cn.unipus.cloud"};
+    private static final String[] targetNames={"学习通","易班","U 校园"};
+    private final TextView[] appStatus = new TextView[targets.length];
     private TextView rootStatus, health;
     private int page=-1,bg,ink,sub,paper,blue,tint;
     private boolean dark,dirty;
@@ -81,12 +85,15 @@ public class Main extends Activity {
         t.setIncludeFontPadding(false);t.setPadding(0,dp(3),0,dp(3));parent.addView(t);return t;
     }
     private void stretch(View view){view.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));}
-    private void section(String title){
-        gap(title==null?16:22);
+    private void sectionTitle(String title){
+        gap(title==null?16:page==-1?22:17);
         if(title!=null){
             TextView label=text(list,title,page==-1?18:14,page==-1?ink:sub,true);
             label.setPadding(dp(4),0,0,dp(10));
         }
+    }
+    private void section(String title){
+        sectionTitle(title);
         card=line(list,false);
         card.setBackground(page==-1?round(paper,19):frost(21));
         card.setPadding(dp(16),0,dp(16),0);
@@ -166,7 +173,13 @@ public class Main extends Activity {
     private void menu(int id,String desc){
         int before=card.getChildCount();
         LinearLayout r=row();
-        if(before>0)card.getChildAt(before).setTranslationX(dp(50));
+        if(before>0 && card.getChildAt(before-1) instanceof LinearLayout){
+            LinearLayout previous=(LinearLayout)card.getChildAt(before-1);
+            if(previous.getChildAt(0) instanceof ImageView){
+                LinearLayout.LayoutParams rule=(LinearLayout.LayoutParams)card.getChildAt(before).getLayoutParams();
+                rule.setMarginStart(dp(50));
+            }
+        }
         icon(r,id,36);
         LinearLayout col=line(r,false);
         stretch(col);
@@ -223,6 +236,62 @@ public class Main extends Activity {
         layer.setStroke(Math.max(1,dp(1)),dark?0x33c0d5ff:0xffffffff);
         return layer;
     }
+    private GradientDrawable glassButton(int accent){
+        int base=dark?0xff23314b:0xffffffff;
+        int shade=accent==0?base:Color.rgb(
+            (Color.red(base)*6+Color.red(accent))/7,
+            (Color.green(base)*6+Color.green(accent))/7,
+            (Color.blue(base)*6+Color.blue(accent))/7);
+        GradientDrawable glass=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            new int[]{base,shade,(shade&0xffffff)|0xa8000000,shade});
+        glass.setCornerRadius(dp(24));
+        glass.setStroke(dp(1),dark?0x55cde0ff:0xfaffffff);
+        return glass;
+    }
+    private void applySafeSpacing(){
+        if(list==null || scroll==null)return;
+        // 留白随列表滚动，系统栏下方仍可绘制内容。
+        int top=statusInset+dp(12);
+        if(navigationBar!=null){
+            int side=navigationBar.getPaddingLeft();
+            navigationBar.setPadding(side,statusInset+dp(8),side,dp(8));
+            scroll.setPadding(0,statusInset+dp(58),0,0);
+            top=dp(4);
+        }else{
+            scroll.setVerticalFadingEdgeEnabled(true);
+            scroll.setFadingEdgeLength(statusInset);
+        }
+        list.setPadding(list.getPaddingLeft(),top,list.getPaddingRight(),gestureInset+dp(52));
+    }
+    private View addNavigationGlass(FrameLayout panel,ScrollView source,LinearLayout content,View bar){
+        // 磨砂层一直延伸到屏幕顶端，返回按钮单独避开状态栏。
+        boolean blur=Build.VERSION.SDK_INT>=31;
+        View mist=new View(this){
+            @Override protected void onDraw(Canvas canvas){
+                if(!blur || !canvas.isHardwareAccelerated() || source.getScrollY()<=0)return;
+                canvas.save();
+                canvas.clipRect(0,0,getWidth(),getHeight());
+                canvas.translate(0,content.getTop()-source.getScrollY());
+                content.draw(canvas);
+                canvas.restore();
+            }
+        };
+        if(blur)mist.setRenderEffect(RenderEffect.createBlurEffect(dp(12),dp(12),Shader.TileMode.CLAMP));
+        mist.setAlpha(0);
+        panel.addView(mist,1,new FrameLayout.LayoutParams(-1,source.getPaddingTop()));
+        bar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            int height=b-t;
+            if(height==source.getPaddingTop() && height==mist.getLayoutParams().height)return;
+            source.setPadding(0,height,0,0);
+            mist.getLayoutParams().height=height;
+            mist.requestLayout();
+        });
+        GradientDrawable veil=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{bg&0xffffff,(bg&0xffffff)|0x99000000,(bg&0xffffff)|0xc0000000});
+        veil.setAlpha(0);
+        bar.setBackground(veil);
+        return mist;
+    }
     private Switch settingSwitch(boolean checked){
         Switch s=new GlassSwitch(this,checked,dark);
         if(Build.VERSION.SDK_INT>=33)s.setOnTouchListener(new GlassPress(s));
@@ -234,6 +303,7 @@ public class Main extends Activity {
         r.addView(s);
         action(r,s::toggle);
         s.setOnCheckedChangeListener((v,b)->{
+            if("smartCache".equals(key) && !b)StudyCache.clear();
             put(key,b);
             flush();
             if(refresh)show(page);
@@ -302,11 +372,37 @@ public class Main extends Activity {
         bg=dark?0xff0d1018:0xfff3f5fa;paper=dark?0xff1b202d:Color.WHITE;
         ink=dark?0xfffafafa:0xff141c31;sub=dark?0xffadb6cb:0xff646e85;
         blue=dark?0xff82b2ff:0xff225fed;tint=dark?0xff243652:0xffeaf1ff;
-        getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);
-        getWindow().getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        stage=new FrameLayout(this);stage.setBackgroundColor(bg);
+        Window window=getWindow();
+        window.setBackgroundDrawable(new ColorDrawable(bg));
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        if(Build.VERSION.SDK_INT>=29){
+            window.setStatusBarContrastEnforced(false);
+            window.setNavigationBarContrastEnforced(false);
+        }
+        int flags=dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        if(Build.VERSION.SDK_INT>=30)window.setDecorFitsSystemWindows(false);
+        else flags|=View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+        window.getDecorView().setSystemUiVisibility(flags);
+        stage=new FrameLayout(this);
+        // 首页、子页和系统栏共用这一层背景，页面切换只动画内容。
+        stage.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            dark?new int[]{0xff152645,bg,0xff17172d}:new int[]{0xffdae8ff,bg,0xffe9e5fb}));
         stage.setOnApplyWindowInsetsListener((view,insets)->{
-            view.setPadding(0,insets.getSystemWindowInsetTop(),0,insets.getSystemWindowInsetBottom());return insets;
+            if(Build.VERSION.SDK_INT>=30){
+                Insets safe=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+                int keyboard=insets.getInsets(WindowInsets.Type.ime()).bottom;
+                statusInset=safe.top;
+                gestureInset=Math.max(0,safe.bottom-keyboard);
+                view.setPadding(safe.left,0,safe.right,keyboard);
+            }else{
+                statusInset=insets.getSystemWindowInsetTop();
+                gestureInset=Math.min(insets.getStableInsetBottom(),insets.getSystemWindowInsetBottom());
+                view.setPadding(insets.getSystemWindowInsetLeft(),0,insets.getSystemWindowInsetRight(),
+                    insets.getSystemWindowInsetBottom()-gestureInset);
+            }
+            applySafeSpacing();
+            return insets;
         });
         setContentView(stage);
         try {
@@ -352,7 +448,7 @@ public class Main extends Activity {
         boolean system=Build.VERSION.SDK_INT>=31 && getSharedPreferences("display",0).getBoolean("system",false);
         blue=system?getColor(dark?android.R.color.system_accent1_200:android.R.color.system_accent1_600):dark?0xff409cff:0xff006bdf;
         tint=system?getColor(dark?android.R.color.system_accent1_800:android.R.color.system_accent1_50):dark?0xff243652:0xffeaf1ff;
-        ScrollView previous=scroll;
+        View previous=scroll==null?null:(View)scroll.getParent();
         if(previous!=null){
             previous.animate().cancel();
             previous.clearFocus();
@@ -367,12 +463,11 @@ public class Main extends Activity {
             @Override public boolean shouldDelayChildPressedState(){return false;}
         };
         scroll.setVerticalScrollBarEnabled(false);
-        if(id==-1)scroll.setBackgroundColor(bg);
-        else scroll.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            dark?new int[]{0xff152645,bg,0xff17172d}:new int[]{0xffdae8ff,bg,0xffe9e5fb}));
         scroll.setFocusableInTouchMode(true);
         list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);scroll.addView(list);
-        stage.addView(scroll,-1,-1);
+        FrameLayout panel=new FrameLayout(this);
+        panel.addView(scroll,-1,-1);
+        stage.addView(panel,-1,-1);
         scroll.requestFocus();
         ScrollView incoming=scroll;
         int y=nav.offset;
@@ -391,23 +486,29 @@ public class Main extends Activity {
                 previous.animate().alpha(0f).translationX(dp(direction==1?-24:direction==-1?35:0))
                     .setDuration(290).setInterpolator(ease).withEndAction(()->stage.removeView(previous)).start();
             }
-            incoming.setAlpha(direction==2?0.85f:0f);
+            panel.setAlpha(direction==2?0.85f:0f);
             float width=getResources().getDisplayMetrics().widthPixels;
-            incoming.setTranslationX(direction==1?width*.23f:direction==-1?-width*.1f:0);
-            incoming.setTranslationY(dp(direction==0?20:0));
-            incoming.animate().alpha(1f).translationX(0).translationY(0)
+            panel.setTranslationX(direction==1?width*.23f:direction==-1?-width*.1f:0);
+            panel.setTranslationY(dp(direction==0?20:0));
+            panel.animate().alpha(1f).translationX(0).translationY(0)
                 .setDuration(direction==0?420:direction==2?215:410).setInterpolator(ease).start();
         }else if(previous!=null)stage.removeView(previous);
         int pad=Math.max(dp(17),(getResources().getDisplayMetrics().widthPixels-dp(570))/2);
         list.setPadding(pad,dp(12),pad,dp(52));
+        navigationBar=null;
+        if(id==WELCOME || id==-1)applySafeSpacing();
         notice=text(list,"",14,0xffed7550,false);notice.setVisibility(View.GONE);
         try {
             p=book.getJSONArray("profiles").getJSONObject(book.getInt("index"));
             if(id==WELCOME){welcome();return;}
             if(id==-1){home();return;}
-            LinearLayout navigation=line(list,true);
+            LinearLayout navigation=new LinearLayout(this);
+            navigation.setGravity(Gravity.CENTER_VERTICAL);
+            navigation.setPadding(pad,dp(8),pad,dp(8));
+            navigation.setClickable(true);
+            panel.addView(navigation,-1,-2);
             TextView back=text(navigation,"‹  返回",16,blue,true);
-            back.setBackground(frost(22));
+            back.setBackground(glassButton(0));
             back.setClipToOutline(true);
             back.setPadding(dp(15),dp(6),dp(15),dp(6));
             back.setMinHeight(dp(42));
@@ -419,12 +520,17 @@ public class Main extends Activity {
             profile.setGravity(Gravity.END);
             profile.setPadding(dp(12),0,dp(4),0);
             stretch(profile);
-            gap(17);
+            navigationBar=navigation;
+            applySafeSpacing();
+            View mist=addNavigationGlass(panel,incoming,list,navigation);
             TextView heading=text(list,titles[id],30,ink,true);
             heading.setTypeface(Typeface.DEFAULT_BOLD);
             heading.setPivotX(0);
             incoming.setOnScrollChangeListener((v,x,scrollY,oldX,oldY)->{
                 float amount=Math.min(1f,Math.max(0f,(float)scrollY/dp(46)));
+                navigation.getBackground().setAlpha(Math.round(255*amount));
+                mist.setAlpha(.42f*amount);
+                mist.invalidate();
                 heading.setScaleX(1-.24f*amount);heading.setScaleY(1-.24f*amount);
                 heading.setTranslationY(-dp(4)*amount);
             });
@@ -509,9 +615,9 @@ public class Main extends Activity {
         divider();
         detailRow("模型与费用","模型可能答错。测试和分析会调用你配置的服务，费用由服务商按用量收取。");
         section("隐私与数据");
-        detailRow("发给谁","题目文字发给所选模型。启用相应功能后，题区图片、手选音频或检索词会发给对应服务商。");
+        detailRow("发给谁","题目文字发给所选模型。按键触发的 U 校园听力主录音和手选音频发给语音服务，转写文字用于答题。题区图片、检索词按设置发给对应服务商。");
         divider();
-        detailRow("保存在本机","配置与密钥加密保存。备份包含密钥，请保管好文件和密码。运行记录保留最近 80 条状态，调试面板可能显示模型回复。");
+        detailRow("保存在本机","配置与密钥加密保存。备份包含密钥，请保管好文件和密码。运行记录保留最近 80 条状态。最近参考答案和智能缓存仅在内存保留 5 分钟，可在高级设置清空。");
     }
 
     private void welcome() {
@@ -550,7 +656,7 @@ public class Main extends Activity {
 
     private void guide() {
         section(null);
-        detailRow("01   启用模块","打开 LSPosed，在模块中启用 KK Study，勾选学习通或易班。完全退出并重新打开勾选的应用。");
+        detailRow("01   启用模块","打开 LSPosed，在模块中启用 KK Study，勾选学习通、易班或 U 校园。完全退出并重新打开勾选的应用。");
         divider();
         detailRow("02   配置文字模型","在首页填写接口地址、密钥和模型名称，点「测试文字模型」。已有配置可直接沿用。");
         divider();
@@ -560,7 +666,7 @@ public class Main extends Activity {
         for(int i=0;i<targets.length;i++){
             final int index=i;
             if(!"未检测到".equals(installed(targets[i]))){
-                linkRow(i==0?"学习通应用详情":"易班应用详情",()->openLink(new Intent(
+                linkRow(targetNames[i]+"应用详情",()->openLink(new Intent(
                     android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+targets[index]))));
             }
         }
@@ -622,7 +728,7 @@ public class Main extends Activity {
         section("模块响应");
         for(int i=0;i<targets.length;i++){
             String version=installed(targets[i]);
-            String label=i==0?"学习通":"易班";
+            String label=targetNames[i];
             if(!"未检测到".equals(version))label+="  "+version;
             appStatus[i]=statusRow(label,"检测中…");
         }
@@ -812,9 +918,8 @@ public class Main extends Activity {
         try{return getPackageManager().getPackageInfo(pkg,0).versionName;}
         catch(Exception e){return "未检测到";}
     }
-    private static final String[] targets={"com.chaoxing.mobile","com.yiban.app"};
     private int checkId;
-    private final int[] versions=new int[2];
+    private final int[] versions=new int[targets.length];
     private void probe(){
         int id=++checkId;
         if(state==null&&health==null)return;
@@ -845,7 +950,8 @@ public class Main extends Activity {
     }
     private void displayStatus(int id){
         if(id!=checkId || isDestroyed())return;
-        boolean ready=versions[0]==37 || versions[1]==37;
+        boolean ready=false;
+        for(int version:versions)if(version==37)ready=true;
         if(state!=null){
             state.setText(ready?"已激活":"等待应用");
             statusDot.setBackground(round(ready?0xff34c759:0xffff9f0a,5));
@@ -911,7 +1017,9 @@ public class Main extends Activity {
         TextView check=text(list,"",14,sub,false);
         Runnable validate=()->{
             String issue=Provider.issue(p,group,false);
-            check.setText(issue.isEmpty()?"✓  配置格式完整":issue);
+            String status="✓  配置格式完整";
+            if(group==2)status=Provider.qwenAudio(p.optString("f8"))?"✓  自动识别 · 千问语音转写":"✓  自动识别 · Whisper 兼容转写";
+            check.setText(issue.isEmpty()?status:issue);
             check.setTextColor(issue.isEmpty()?blue:sub);
         };
         updates.add(validate);validate.run();gap(7);
@@ -1040,6 +1148,19 @@ public class Main extends Activity {
             sw.setOnCheckedChangeListener((v,b)->{prefs.edit().putBoolean("system",b).apply();show(page);});
             action(r,sw::toggle);
         }
+        section("通用识题");
+        toggle("通用识题","general",true,false);
+        note("学习通、易班、U 校园内音量下键专用于识题，未识别到题目时也不会调低音量。专用适配未匹配时自动尝试通用识题。其他学习应用请在下方授权并在 LSPosed 勾选。");
+        LinearLayout appsRow=row();
+        stretch(text(appsRow,"授权其他学习应用",15,ink,false));
+        text(appsRow,"›",22,sub,true);
+        action(appsRow,this::studyApps);
+        section("智能缓存");
+        toggle("复用题目、材料、转写和上下文","smartCache",true,false);
+        note("按应用和配置方案区分，最多保留 64 项，5 分钟后失效。图片和听力音频只缓存识别文字。");
+        LinearLayout clear=row();
+        text(clear,"清空缓存和最近答案",15,blue,true);
+        action(clear,()->{StudyCache.clear();SessionTrace.clearAnswer();warn("已清空");});
         section("调试");
         SharedPreferences tracePrefs=getSharedPreferences("display",0);
         LinearLayout debugRow=row();stretch(text(debugRow,"显示调试面板",15,ink,false));
@@ -1066,6 +1187,30 @@ public class Main extends Activity {
         note("未完成的任务不会重复发起。域名解析或连接失败时自动重试一次，已发送的请求不重发。");
         section("思考与联网");menu(0,"思考强度、文字模型");menu(3,"联网方式、失败降级");
     }
+    private void studyApps(){
+        SharedPreferences prefs=getSharedPreferences("studyApps",MODE_PRIVATE);
+        Intent launcher=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        android.content.pm.PackageManager pm=getPackageManager();
+        TreeMap<String,String> choices=new TreeMap<>();
+        for(android.content.pm.ResolveInfo info:pm.queryIntentActivities(launcher,0)){
+            String name=info.activityInfo.packageName;
+            if(name.equals(getPackageName()) || Arrays.asList(targets).contains(name) ||
+                    (info.activityInfo.applicationInfo.flags&android.content.pm.ApplicationInfo.FLAG_SYSTEM)!=0)continue;
+            choices.put(info.loadLabel(pm)+"\n"+name,name);
+        }
+        String[] names=choices.values().toArray(new String[0]);
+        boolean[] checked=new boolean[names.length];
+        for(int i=0;i<names.length;i++)checked[i]=prefs.getBoolean(names[i],false);
+        new android.app.AlertDialog.Builder(this).setTitle("允许调用当前模型的学习应用")
+            .setMultiChoiceItems(choices.keySet().toArray(new String[0]),checked,(d,i,on)->checked[i]=on)
+            .setNegativeButton("取消",null)
+            .setPositiveButton("保存",(d,which)->{
+                SharedPreferences.Editor edit=prefs.edit().clear();
+                for(int i=0;i<names.length;i++)if(checked[i])edit.putBoolean(names[i],true);
+                edit.apply();
+                StudyCache.clear();
+            }).show();
+    }
     private void profiles() throws Exception {
         section("切换方案");
         JSONArray all=book.getJSONArray("profiles");
@@ -1073,7 +1218,11 @@ public class Main extends Activity {
             int index=i;JSONObject item=all.getJSONObject(i);
             LinearLayout r=row();stretch(text(r,item.optString("name"),16,ink,true));
             boolean current=p==item;
-            text(r,current?"使用中":"切换",14,current?blue:sub,true);
+            TextView badge=text(r,current?"●  使用中":"切换",13,current?blue:sub,true);
+            if(current){
+                badge.setBackground(round(tint,18));
+                badge.setPadding(dp(11),dp(5),dp(11),dp(5));
+            }
             action(r,()->{
                 try {flush();book.put("index",index);dirty=true;show(4);}
                 catch(Exception e){warn("切换失败");}
@@ -1095,8 +1244,8 @@ public class Main extends Activity {
                 book.put("index",all.length()-1);dirty=true;show(4);
             }catch(Exception e){warn("新建失败");}
         });
-        section("管理当前方案");
-        button(card,"复制并切换到副本",false,()->{
+        sectionTitle("管理当前方案");
+        TextView duplicate=button(list,"复制并切换到副本",false,()->{
             try{
                 flush();
                 if(all.length()>=50){warn("最多保存 50 套方案");return;}
@@ -1105,36 +1254,55 @@ public class Main extends Activity {
                 all.put(copy);book.put("index",all.length()-1);dirty=true;show(4);
             }catch(Exception e){warn("复制失败");}
         });
+        duplicate.setBackground(glassButton(blue));
+        Drawable copyIcon=getDrawable(getResources().getIdentifier("copy","drawable",getPackageName())).mutate();
+        copyIcon.setTint(blue);
+        duplicate.setCompoundDrawablesRelativeWithIntrinsicBounds(copyIcon,null,null,null);
+        duplicate.setPaddingRelative(dp(18),dp(9),dp(37),dp(9));
         int active=book.getInt("index");
+        if(all.length()==1)return;
+        gap(10);
+        LinearLayout order=line(list,true);
         for(int shift:new int[]{-1,1}){
             int target=active+shift;
-            if(target<0||target>=all.length())continue;
-            gapInside(7);
-            button(card,shift<0?"上移当前方案":"下移当前方案",false,()->{
+            if(shift>0)order.addView(new View(this),dp(10),1);
+            TextView move=button(order,shift<0?"↑  上移":"↓  下移",false,()->{
                 try{
                     flush();JSONObject other=all.getJSONObject(target);
                     all.put(target,p);all.put(active,other);
                     book.put("index",target);dirty=true;show(4);
                 }catch(Exception e){warn("排序失败");}
             });
+            stretch(move);
+            move.setBackground(glassButton(0));
+            if(target<0||target>=all.length()){
+                move.setEnabled(false);
+                move.setAlpha(.48f);
+            }
         }
-        if(all.length()>1){
-            gapInside(7);
-            LinearLayout confirm=line(card,false);confirm.setVisibility(View.GONE);
-            TextView remove=button(card,"删除当前方案",false,()->expand(confirm,confirm.getVisibility()!=View.VISIBLE));
-            remove.setTextColor(0xffe56157);
-            text(confirm,"确认删除「"+p.optString("name")+"」和其中的密钥？删除后将切换到相邻方案。",14,ink,false);
-            button(confirm,"确认删除",false,()->{
-                try{
-                    flush();all.remove(active);
-                    book.put("index",Math.min(active,all.length()-1));
-                    dirty=true;show(4);
-                }catch(Exception e){warn("删除失败");}
-            });
-        }
-        gapInside(8);
+        gap(10);
+        LinearLayout confirm=line(list,false);confirm.setVisibility(View.GONE);
+        TextView remove=button(list,"删除当前方案",false,()->expand(confirm,confirm.getVisibility()!=View.VISIBLE));
+        remove.setTextColor(dark?0xffff9991:0xffbb302b);
+        remove.setBackground(glassButton(0xffef4444));
+        text(confirm,"确认删除「"+p.optString("name")+"」和其中的密钥？删除后将切换到相邻方案。",14,ink,false);
+        TextView delete=button(confirm,"确认删除",false,()->{
+            try{
+                flush();all.remove(active);
+                book.put("index",Math.min(active,all.length()-1));
+                dirty=true;show(4);
+            }catch(Exception e){warn("删除失败");}
+        });
+        delete.setTextColor(remove.getCurrentTextColor());
+        delete.setBackground(glassButton(0xffef4444));
+        confirm.setPadding(0,0,0,dp(10));
     }
     private void logs(){
+        String answer=SessionTrace.answer();
+        if(!answer.isEmpty()){
+            section("最近参考答案 · 5 分钟内可见");
+            note(answer);
+        }
         if(getSharedPreferences("display",0).getBoolean("debug",false)){
             section("调试详情 · 仅本次进程");
             TextView detail=text(card,SessionTrace.read(),14,ink,false);

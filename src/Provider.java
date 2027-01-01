@@ -5,6 +5,17 @@ import java.util.Locale;
 import org.json.JSONObject;
 
 final class Provider {
+    static boolean qwenAudio(String model){
+        String name=model.substring(model.lastIndexOf('/')+1).trim().toLowerCase(Locale.ROOT);
+        return name.equals("qwen3-asr-flash") || name.startsWith("qwen3-asr-flash-");
+    }
+    static String audioIssue(String model){
+        if(!qwenAudio(model))return "";
+        String name=model.toLowerCase(Locale.ROOT);
+        if(name.contains("-realtime") || name.contains("-filetrans"))
+            return "语音模型需要专用协议，请改用 qwen3-asr-flash";
+        return "";
+    }
     static String detect(String address){
         try{
             URI uri=new URI(address.trim());
@@ -25,8 +36,16 @@ final class Provider {
         if(address.isEmpty())return "接口地址未填写";
         String shape=detect(address);
         if(shape.startsWith("请"))return shape;
-        if(!shared && !listing && (group==2 && shape.equals("文字或图片对话") ||
-            group!=2 && shape.equals("语音转写")))return "接口用途与当前配置不匹配";
+        if(!listing && group==2){
+            String model=p.optString("f8").trim();
+            String issue=audioIssue(model);
+            if(!issue.isEmpty())return issue;
+            if(!shared && !qwenAudio(model) && shape.equals("文字或图片对话"))
+                return "文件转写请使用 audio/transcriptions 接口";
+            if(!shared && qwenAudio(model) && p.optBoolean("custom2") && shape.equals("语音转写"))
+                return "千问请关闭完整路径或改用 chat/completions";
+        }
+        if(!shared && !listing && group!=2 && shape.equals("语音转写"))return "接口用途与当前配置不匹配";
         if(!listing && p.optBoolean("custom"+group)&&!shared && shape.equals("模型列表"))return "模型列表地址不能直接用于推理";
         String key=p.optString("f"+(base+1)).trim();
         if(key.isEmpty())return "请填写接口密钥";

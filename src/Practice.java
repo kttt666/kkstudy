@@ -13,6 +13,7 @@ import org.json.*;
 final class Practice {
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static Practice current;
+    private static final java.util.WeakHashMap<WebView,String> sessions=new java.util.WeakHashMap<>();
     private long started,repeatUntil;
     private String stage="正在读题";
     private ResultReceiver cancel;
@@ -60,7 +61,11 @@ final class Practice {
     }
     private final Activity page;
     private final WebView web;
+    private final NativeQuestion nativePage;
+    private final String address;
+    private boolean general;
     private final boolean yiban;
+    private String siteArgument;
     private final Rect area = new Rect();
     private boolean done;
     private DebugPanel panel;
@@ -74,20 +79,42 @@ final class Practice {
     private final Runnable timeout = () -> {stopRemote();finish("请求超时，可重新按键");};
 
     Practice(Activity page, WebView web) {
+        this(page,web,false);
+    }
+    Practice(Activity page,WebView web,boolean general){
         this.page = page;
         this.web = web;
+        this.general=general;
+        nativePage=null;
+        address=web.getUrl();
         yiban="com.yiban.app".equals(page.getPackageName());
+        siteArgument=general?"'general'":"cn.unipus.cloud".equals(page.getPackageName())?"'ucampus'":Boolean.toString(yiban);
+    }
+    Practice(Activity page,NativeQuestion nativePage){
+        this.page=page;
+        this.nativePage=nativePage;
+        general=true;
+        web=null;
+        address=null;
+        yiban=false;
+        siteArgument=null;
     }
 
     static WebView find(View root) {
-        if (!root.isShown()) return null;
-        if (root instanceof WebView) return (WebView)root;
+        if (!root.isShown() || root.getAlpha()==0) return null;
+        if (root instanceof WebView) return root.getGlobalVisibleRect(new Rect())?(WebView)root:null;
         if (root instanceof ViewGroup) {
             ViewGroup group = (ViewGroup)root;
-            for (int i = 0; i < group.getChildCount(); i++) {
+            WebView best=null;
+            long largest=0;
+            Rect bounds=new Rect();
+            for (int i = group.getChildCount()-1; i >= 0; i--) {
                 WebView child = find(group.getChildAt(i));
-                if (child != null) return child;
+                if(child==null || !child.getGlobalVisibleRect(bounds))continue;
+                long area=(long)bounds.width()*bounds.height();
+                if(area>largest){best=child;largest=area;}
             }
+            return best;
         }
         return null;
     }
@@ -113,6 +140,7 @@ final class Practice {
             else if(note.contains("超时") || note.contains("未及时"))result=5;
             else if(note.contains("遮挡") || note.contains("可见"))result=6;
             else if(note.contains("取消"))result=7;
+            else if(note.startsWith("参考答案"))result=8;
             try{ack.send(result,null);}catch(RuntimeException ignored){}
             ack=null;
         }
@@ -124,7 +152,8 @@ final class Practice {
     }
 
     private boolean active() {
-        return !page.isDestroyed() && page.hasWindowFocus() && web.isShown()
+        return !page.isDestroyed() && page.hasWindowFocus() &&
+            (nativePage!=null || (web.isShown() && address!=null && address.equals(web.getUrl())))
             && (page.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) == 0;
     }
 
@@ -138,15 +167,48 @@ final class Practice {
         started=SystemClock.elapsedRealtime();
         timer.run();
         DebugPanel.clear();
+        if(!builtIn())DebugPanel.enabled=false;
 
         main.postDelayed(timeout,20000);
         try {
-            web.evaluateJavascript("("+PageScript.CODE+")(null,null,"+yiban+")", value -> {
+            if(nativePage!=null){
+                question=nativePage.info();
+                if(question.getBoolean("image"))capture();
+                else connect();
+                return;
+            }
+            readWeb();
+        } catch (Throwable error) {finish("当前网页不可用");}
+    }
+
+    private boolean builtIn(){
+        String name=page.getPackageName();
+        return "com.chaoxing.mobile".equals(name) || "com.yiban.app".equals(name) || "cn.unipus.cloud".equals(name);
+    }
+
+    private void readWeb(){
+        web.evaluateJavascript("("+PageScript.CODE+")(null,null,"+siteArgument+")", value -> {
                 if (done) return;
                 try {
                     if (!active()) { finish("已离开题目"); return; }
                     question = new JSONObject(value);
-                    if (question.has("error")) {finish(question.getString("error"));return;}
+                    if (question.has("error")) {
+                        if(!general && question.optBoolean("tryGeneral")){
+                            android.util.Log.i("PracticeCheck","切换通用识题 · "+question.optString("error"));
+                            general=true;
+                            siteArgument="'general'";
+                            readWeb();
+                            return;
+                        }
+                        if(general && !builtIn()){
+                            android.media.AudioManager audio=page.getSystemService(android.media.AudioManager.class);
+                            if(audio!=null)audio.adjustVolume(android.media.AudioManager.ADJUST_LOWER,android.media.AudioManager.FLAG_SHOW_UI);
+                        }
+                        if(builtIn())web.evaluateJavascript(
+                            "['#submitTest','input[type=radio]','input[type=checkbox]','li','iframe'].map(s=>document.querySelectorAll(s).length)",
+                            counts->android.util.Log.i("PracticeCheck","表单、单选、多选、列表项、子页面数量 "+counts));
+                        finish(question.getString("error"));return;
+                    }
                     String kind = question.getString("kind");
                     int count = question.getInt("count");
                     android.util.Log.i("PracticeCheck",kind+" "+count+" filled="+question.getBoolean("filled"));
@@ -154,13 +216,25 @@ final class Practice {
                     if (question.getBoolean("image")) capture();
                     else connect();
                 } catch (Throwable error) { finish("未读到完整的练习题"); }
-            });
-        } catch (Throwable error) {finish("当前网页不可用");}
+        });
     }
 
     private void connect() throws Exception {
         Intent intent = new Intent().setClassName("cn.practice.light","cn.practice.light.Solver");
-        intent.putExtra("question",question.getString("text")+"\n"+question.getJSONArray("options").join("\n"));
+        String prompt=question.getString("text")+"\n"+question.getJSONArray("options").join("\n");
+        intent.putExtra("general",general || question.optBoolean("reference"));
+        if(web!=null && question.has("group")){
+            String session=sessions.get(web);
+            if(session==null){
+                session=java.util.UUID.randomUUID().toString();
+                sessions.put(web,session);
+            }
+            intent.putExtra("group",session+question.getString("group"));
+            intent.putExtra("number",question.optInt("number"));
+        }
+        intent.putExtra("material",question.optString("material",""));
+        if(question.has("listening"))intent.putExtra("listening",question.getString("listening"));
+        intent.putExtra("question",prompt);
         intent.putExtra("kind",question.getString("kind"));
         intent.putExtra("count",question.getInt("count"));
         intent.putExtra("filled",question.getBoolean("filled"));
@@ -237,14 +311,16 @@ final class Practice {
     }
     private void capture() throws Exception {
         int[] origin = new int[2];
-        web.getLocationInWindow(origin);
-        int height = web.getHeight();
+        View source=web!=null?web:page.getWindow().getDecorView();
+        source.getLocationInWindow(origin);
+        int height = source.getHeight();
         int top = (int)(question.getDouble("top")*height);
         int bottom = (int)Math.ceil(question.getDouble("bottom")*height);
-        if (top<0 || bottom>height || top>=bottom || (long)web.getWidth()*(bottom-top)>8000000) {
+        if (top<0 || bottom>height || top>=bottom || (long)source.getWidth()*(bottom-top)>8000000) {
             finish("请完整显示图片题"); return;
         }
-        area.set(origin[0],origin[1]+top,origin[0]+web.getWidth(),origin[1]+bottom);
+        area.set(origin[0]+question.optInt("left",0),origin[1]+top,
+            origin[0]+question.optInt("right",source.getWidth()),origin[1]+bottom);
         original = Bitmap.createBitmap(area.width(),area.height(),Bitmap.Config.ARGB_8888);
         PixelCopy.request(page.getWindow(),area,original,status -> {
             if (done) return;
@@ -263,6 +339,15 @@ final class Practice {
     private void apply(String json) throws Exception {
         if (!active()) {finish("已离开题目");return;}
         answers = new JSONArray(json);
+        if(question.optBoolean("reference")){
+            finish("参考答案已保留，请在运行记录查看");
+            return;
+        }
+        if(nativePage!=null){
+            if(!nativePage.matches(page)){finish("题目或控件已变化，未填写");return;}
+            finish(nativePage.write(answers)?"已填写，请核对":"参考答案已保留，请在运行记录查看");
+            return;
+        }
         continueWriting(question.getString("key"), -1);
     }
 
@@ -273,7 +358,7 @@ final class Practice {
     private int polls;
 
     private void continueWriting(String key, int pendingIndex) {
-        String code = "("+PageScript.CODE+")("+JSONObject.quote(key)+","+answers.toString()+","+yiban;
+        String code = "("+PageScript.CODE+")("+JSONObject.quote(key)+","+answers.toString()+","+siteArgument;
         writeOrVerify(code,false,pendingIndex);
     }
 
@@ -355,11 +440,11 @@ final class Practice {
                         }
                         return;
                     }
-                    if (!verifyOnly && !yiban && result.optBoolean("touch")) {
+                    if (!verifyOnly && result.optBoolean("touch")) {
                         tapOption(result, code);
                         return;
                     }
-                    if (!verifyOnly && !yiban && result.has("nextKey")) {
+                    if (!verifyOnly && result.has("nextKey")) {
                         scheduleNext(result);
                         return;
                     }

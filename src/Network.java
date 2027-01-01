@@ -214,8 +214,63 @@ final class Network {
         return notes.toString();
     }
 
+    static byte[] campusRecording(String source) throws IOException {
+        if(source.length()>2048 || !source.startsWith("https://ucontent.cdn.unipus.cn/"))
+            throw new IOException("题目音频来源暂不支持");
+        // 播放器的时间片段仅用于本地定位，下载时取完整录音。
+        int fragment=source.indexOf('#');
+        if(fragment>=0)source=source.substring(0,fragment);
+        if(source.endsWith("?"))source=source.substring(0,source.length()-1);
+        URL url=new URL(source);
+        if(!url.getPath().toLowerCase(java.util.Locale.ROOT).endsWith(".mp3") ||
+                url.getQuery()!=null || url.getRef()!=null)
+            throw new IOException("题目音频需要公开的 MP3 文件");
+        // 只取播放器给出的公开音频，不携带模型密钥或登录信息。
+        HttpsURLConnection connection=(HttpsURLConnection)url.openConnection();
+        Jobs job=Jobs.current();
+        try {
+            if(job!=null)job.connection=connection;
+            Jobs.check();
+            connection.setInstanceFollowRedirects(false);
+            connection.setUseCaches(false);
+            connection.setConnectTimeout(12000);
+            connection.setReadTimeout(20000);
+            int status=connection.getResponseCode();
+            if(status!=200)throw new IOException("题目音频读取失败 HTTP "+status);
+            int limit=9*1024*1024;
+            long length=connection.getContentLengthLong();
+            if(length>limit)throw new IOException("题目音频超过 9 MB");
+            byte[] bytes=read(connection.getInputStream(),limit);
+            Jobs.check();
+            if(bytes.length<4 || (length>=0 && bytes.length!=length) ||
+                !((bytes[0]=='I' && bytes[1]=='D' && bytes[2]=='3') ||
+                  (bytes[0]==(byte)0xff && (bytes[1]&0xe0)==0xe0)))
+                throw new IOException("题目音频无效或不完整");
+            return bytes;
+        } finally {
+            if(job!=null)job.connection=null;
+            connection.disconnect();
+        }
+    }
+
     static String transcribe(String[] config, byte[] audio, String mime, String extension) throws Exception {
+        if(audio==null || audio.length==0)throw new IOException("语音模型未收到音频");
         if (!config[2].matches("[a-zA-Z0-9_./:-]{1,180}")) throw new IOException("请检查语音模型名");
+        String issue=Provider.audioIssue(config[2]);
+        if(!issue.isEmpty())throw new IOException(issue);
+        if(Provider.qwenAudio(config[2])){
+            String data="data:"+mime+";base64,"+Base64.encodeToString(audio,Base64.NO_WRAP);
+            JSONObject part=new JSONObject().put("type","input_audio")
+                .put("input_audio",new JSONObject().put("data",data));
+            JSONObject message=new JSONObject().put("role","user").put("content",new JSONArray().put(part));
+            JSONObject body=new JSONObject().put("model",config[2]).put("stream",false)
+                .put("messages",new JSONArray().put(message));
+            JSONArray choices=json(config[0],config[1],body).optJSONArray("choices");
+            JSONObject first=choices==null?null:choices.optJSONObject(0);
+            JSONObject answer=first==null?null:first.optJSONObject("message");
+            if(answer==null)throw new IOException("语音模型未返回千问转写结果，请检查接口协议");
+            return required(answer,"content");
+        }
         String boundary = "Practice" + java.util.UUID.randomUUID();
         ByteArrayOutputStream data = new ByteArrayOutputStream();
         String header = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n" + config[2]

@@ -14,9 +14,12 @@ final class Config {
         if(group==3) return new String[]{p.optString("f9").trim()};
         int start=group>0 && p.optBoolean("share"+group)?0:group*3;
         String url=p.optString("f"+start).trim();
-        if(!url.isEmpty() && (!p.optBoolean("custom"+group) || start!=group*3))
-            url=Models.endpoint(url,group==2?"audio/transcriptions":"chat/completions");
-        return new String[]{url,p.optString("f"+(start+1)).trim(),p.optString("f"+(group*3+2)).trim(),
+        String model=p.optString("f"+(group*3+2)).trim();
+        if(!url.isEmpty() && (!p.optBoolean("custom"+group) || start!=group*3)){
+            if(group==2 && Provider.qwenAudio(model))url=Models.qwenEndpoint(url);
+            else url=Models.endpoint(url,group==2?"audio/transcriptions":"chat/completions");
+        }
+        return new String[]{url,p.optString("f"+(start+1)).trim(),model,
             group==0?EFFORT[p.optInt("effort",0)]:""};
     }
     static boolean ready(JSONObject p,int group) {
